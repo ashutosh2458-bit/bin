@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wasm Binary Image Reconstructor</title>
+    <script src="https://cdn.jsdelivr.net/pyodide/v0.26.2/full/pyodide.js"></script>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; background: #121212; color: #e0e0e0; }
+        .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; background: #1e1e1e; padding: 1.5rem; border-radius: 8px; margin-bottom: 1.5rem; }
+        label { display: flex; flex-direction: column; font-size: 0.9rem; gap: 0.4rem; }
+        input, select, button { padding: 0.5rem; border-radius: 4px; border: 1px solid #333; background: #2c2c2c; color: white; }
+        button { background: #0066cc; border: none; font-weight: bold; cursor: pointer; margin-top: auto; }
+        button:disabled { background: #444; cursor: not-allowed; }
+        #canvas-container { text-align: center; background: #1e1e1e; padding: 1rem; border-radius: 8px; overflow: auto; }
+        img { image-rendering: pixelated; max-width: 100%; border: 1px solid #444; }
+        #status { color: #4caf50; font-weight: bold; margin-bottom: 1rem; }
+    </style>
+</head>
+<body>
+
+    <h2>Binary to Image Reconstructor (Python + Wasm)</h2>
+    <div id="status">Loading Python WebAssembly runtime & Pillow...</div>
+
+    <div class="controls">
+        <label>Upload Binary File (.bin / any)
+            <input type="file" id="fileInput" disabled>
+        </label>
+        <label>Width (px)
+            <input type="number" id="width" value="256" min="1" max="4096">
+        </label>
+        <label>Height (px)
+            <input type="number" id="height" value="256" min="1" max="4096">
+        </label>
+        <label>Color Mode
+            <select id="mode">
+                <option value="1">1-bit Monochrome (B&W)</option>
+                <option value="L" selected>8-bit Grayscale</option>
+                <option value="RGB">24-bit RGB</option>
+                <option value="RGBA">32-bit RGBA</option>
+            </select>
+        </label>
+        <label>Header Offset (bytes)
+            <input type="number" id="offset" value="0" min="0">
+        </label>
+        <label>Bit Order (1-bit mode)
+            <select id="bitOrder">
+                <option value="big">Big Endian (MSB first)</option>
+                <option value="little">Little Endian (LSB first)</option>
+            </select>
+        </label>
+        <button id="renderBtn" disabled>Render Image</button>
+    </div>
+
+    <div id="canvas-container">
+        <img id="outputImage" alt="Reconstructed output will appear here" />
+    </div>
+
+    <script>
+        let pyodide;
+        let currentFileBytes = null;
+
+        async function initWasm() {
+            pyodide = await loadPyodide();
+            await pyodide.loadPackage(["numpy", "pillow"]);
+            
+            // Fetch the external Python file from the repo
+            const response = await fetch("converter.py");
+            const pythonCode = await response.text();
+            await pyodide.runPythonAsync(pythonCode);
+
+            document.getElementById("status").innerText = "Ready! Upload a binary file to inspect.";
+            document.getElementById("fileInput").disabled = false;
+            document.getElementById("renderBtn").disabled = false;
+        }
+
+        document.getElementById("fileInput").addEventListener("change", async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const buffer = await file.arrayBuffer();
+            currentFileBytes = new Uint8Array(buffer);
+            render();
+        });
+
+        async function render() {
+            if (!currentFileBytes) return;
+            
+            const width = parseInt(document.getElementById("width").value) || 256;
+            const height = parseInt(document.getElementById("height").value) || 256;
+            const mode = document.getElementById("mode").value;
+            const offset = parseInt(document.getElementById("offset").value) || 0;
+            const bitOrder = document.getElementById("bitOrder").value;
+
+            // Pass JS variables directly into Python function
+            const decodeFunc = pyodide.globals.get("decode_raw_binary");
+            const base64Png = decodeFunc(currentFileBytes, width, height, mode, offset, bitOrder);
+            
+            document.getElementById("outputImage").src = base64Png;
+        }
+
+        // Auto-render when parameters change
+        document.getElementById("renderBtn").addEventListener("click", render);
+        ["width", "height", "mode", "offset", "bitOrder"].forEach(id => {
+            document.getElementById(id).addEventListener("change", render);
+        });
+
+        initWasm();
+    </script>
+</body>
+</html>
